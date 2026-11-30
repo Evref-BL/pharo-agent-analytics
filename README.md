@@ -1,7 +1,5 @@
 # pharo-agent-analytics
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Evref-BL/pharo-agent-analytics/badge)](https://scorecard.dev/viewer/?uri=github.com/Evref-BL/pharo-agent-analytics)
-
 What agents do with the Pharo agent tools, read from the OpenTelemetry spans
 the tools send: MCP in each image, PLexus in front of them. It makes an
 object-centric event log (OCEL 2.0), the analyses that say where agents
