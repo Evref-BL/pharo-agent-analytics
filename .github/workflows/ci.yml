@@ -1,5 +1,9 @@
 name: CI
 
+# Every push and pull request runs this workflow, so its gate always reports.
+# changes.yml tells whether the change touches anything a check reads; when it
+# does not, the checks are skipped whole and take no runner.
+
 on:
   push:
     branches: [main]
@@ -9,7 +13,12 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,3 +35,16 @@ jobs:
         working-directory: site
       - run: npm run build
         working-directory: site
+
+  # The one check to require: it passes when every job above passed, or was
+  # skipped because the change touches nothing it checks. A skipped matrix job
+  # reports under its unexpanded name, so requiring the matrix's own names
+  # would wait forever.
+  gate:
+    name: All jobs passed
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job
+        run: test "${{ needs.changes.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}" = true
