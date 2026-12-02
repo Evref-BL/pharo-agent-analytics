@@ -110,6 +110,10 @@ per session and facet:
 - **Phases**: a hidden Markov model over the tools called, fitted by
   Baum–Welch from three random starts, for 1 to 6 phases (`--max-phases`),
   compared by BIC and, up to 50,000 calls, by held-out sessions (three folds).
+  A session of more than 500 calls is fitted in pieces of 500, each starting
+  afresh, since a pass steps through the longest sequence one call at a
+  time; its calls keep their place in the session, and the model comparison
+  says how many sessions were cut.
   Phases are numbered by their mean place in the session; each is described
   by its posterior weight on the calls.
 

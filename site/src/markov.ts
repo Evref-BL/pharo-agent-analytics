@@ -106,8 +106,11 @@ function phases(facet: Facet): HTMLElement {
   const picks = verdict(fits, "phases", (n) => `${n} phase${n > 1 ? "s" : ""}`);
   const holder = el("div", { class: "phases" });
   const draw = (k: number) => holder.replaceChildren(...phaseViews(facet, k));
+  // Sessions longer than a piece were fitted in pieces: say so.
+  const cut = Number(fits[0]?.sessions_cut ?? 0), piece = Number(fits[0]?.piece_calls ?? 0);
   view.chart.append(
     el("p", { class: "verdict" }, picks),
+    ...(cut ? [el("p", { class: "note" }, `${count(cut)} session${cut === 1 ? "" : "s"} of more than ${count(piece)} calls ${cut === 1 ? "was" : "were"} fitted in pieces of ${count(piece)}, each starting afresh; their calls keep their place in the session.`)] : []),
     el("div", { class: "controls" }, el("label", {}, "Phases", segmented(counts.map((n) => [String(n), String(n)]), String(preferred), (v) => draw(Number(v))))),
     holder,
     tableView(fits, [

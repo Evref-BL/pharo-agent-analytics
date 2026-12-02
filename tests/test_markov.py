@@ -111,6 +111,22 @@ def test_hidden_phases_find_exploring_then_editing():
     assert first_decile[1] > 0.9
 
 
+def test_a_long_session_is_fitted_in_pieces_and_keeps_its_places(monkeypatch):
+    # Each session exploring then editing, joined end to end: one session of
+    # hundreds of calls, fitted in pieces of 25, still starts exploring, ends
+    # editing, and has its exploring at its start.
+    sessions = two_phases(30)
+    long = [call for seq in sessions[:20] for call in seq]
+    monkeypatch.setattr(markov, "PIECE", 25)
+    fits, phases, transitions, places = markov.phases([long] + sessions[20:], max_phases=2)
+    assert len(long) > 200
+    assert {f["sessions_cut"] for f in fits} == {1} and {f["piece_calls"] for f in fits} == {25}
+    two = [p for p in phases if p["phases"] == 2]
+    assert sum(p["starts"] for p in two) == pytest.approx(1) and sum(p["ends"] for p in two) == pytest.approx(1)
+    assert set(two[0]["tools"][:2]) == {"search", "read"} and two[0]["starts"] > 0.9
+    assert all(0 < p["place"] < 1 for p in two)
+
+
 def test_baum_welch_never_lowers_the_likelihood():
     seqs = [np.array([i % 3 for i in range(n)]) for n in (5, 9, 12)]
     one = markov.fit_hmm(seqs, 2, 3, iterations=1, restarts=1)

@@ -303,9 +303,10 @@ class HMM:
         return (k - 1) + k * (k - 1) + k * (m - 1)
 
 
-def _batches(seqs: list[np.ndarray], size: int = 512, flags: list[np.ndarray] | None = None) -> list[tuple]:
+def _batches(seqs: list[np.ndarray], size: int = 512, extras: tuple[list[np.ndarray], ...] = ()) -> list[tuple]:
     """Sequences padded into batches of similar length, for vectorised
-    passes; with `flags`, each batch also carries them, padded alike."""
+    passes; each batch also carries the `extras`, one array per call of each
+    sequence, padded alike."""
     order = sorted(range(len(seqs)), key=lambda i: len(seqs[i]))
     out = []
     for begin in range(0, len(order), size):
@@ -313,14 +314,41 @@ def _batches(seqs: list[np.ndarray], size: int = 512, flags: list[np.ndarray] | 
         length = max(len(seqs[i]) for i in chosen)
         obs = np.zeros((len(chosen), length), dtype=np.int64)
         mask = np.zeros((len(chosen), length), dtype=bool)
-        extra = np.zeros((len(chosen), length), dtype=bool)
+        padded = [np.zeros((len(chosen), length), dtype=extra[0].dtype if extra else bool) for extra in extras]
         for row, i in enumerate(chosen):
             obs[row, :len(seqs[i])] = seqs[i]
             mask[row, :len(seqs[i])] = True
-            if flags is not None:
-                extra[row, :len(seqs[i])] = flags[i]
-        out.append((obs, mask, extra) if flags is not None else (obs, mask))
+            for extra, target in zip(extras, padded):
+                target[row, :len(seqs[i])] = extra[i]
+        out.append((obs, mask, *padded))
     return out
+
+
+# The forward and backward passes step through a batch's longest sequence
+# one call at a time, so a session of thousands of calls would set the time
+# of every pass. Longer sessions are fitted in pieces of this many calls,
+# each starting afresh from the model's start, its calls keeping their
+# place in their session.
+PIECE = 500
+
+
+def _pieces(encoded: list[np.ndarray], failed: list[np.ndarray]):
+    """The sessions in pieces of at most PIECE calls: the pieces, which
+    session each comes from, and per call its failure, its place in its
+    session, and whether it is its session's first or last call."""
+    size = PIECE
+    pieces, owner, flags, places, firsts, lasts = [], [], [], [], [], []
+    for i, (obs, fail) in enumerate(zip(encoded, failed)):
+        n = len(obs)
+        for begin in range(0, n, size):
+            end = min(begin + size, n)
+            pieces.append(obs[begin:end])
+            owner.append(i)
+            flags.append(fail[begin:end])
+            places.append((np.arange(begin, end) + 0.5) / n)
+            firsts.append(np.arange(begin, end) == 0)
+            lasts.append(np.arange(begin, end) == n - 1)
+    return pieces, owner, (flags, places, firsts, lasts)
 
 
 def _forward_backward(model: HMM, obs: np.ndarray, mask: np.ndarray, backward: bool = True):
@@ -417,15 +445,18 @@ def phases(seqs: list[list[Call]], max_phases: int = 6, folds: int = 3, heldout_
     if not calls:
         return [], [], [], []
     folds = min(folds, len(encoded)) if calls <= heldout_limit else 0
+    pieces, owner, extras = _pieces(encoded, failed)
+    cut = sum(1 for s in encoded if len(s) > PIECE)
     fits, phase_rows, transition_rows, place_rows = [], [], [], []
     for k in range(1, max_phases + 1):
-        model = fit_hmm(encoded, k, len(tools), seed=seed + k)
+        model = fit_hmm(pieces, k, len(tools), seed=seed + k)
         heldout = None
         if folds >= 2:
             bits, n = 0.0, 0
             for fold in range(folds):
-                train = [s for i, s in enumerate(encoded) if i % folds != fold]
-                test = [s for i, s in enumerate(encoded) if i % folds == fold]
+                # By session, so that no session is both learnt from and scored.
+                train = [s for s, i in zip(pieces, owner) if i % folds != fold]
+                test = [s for s, i in zip(pieces, owner) if i % folds == fold]
                 held = fit_hmm(train, k, len(tools), seed=seed + 100 * fold + k, restarts=2)
                 bits -= log_likelihood(held, test) / math.log(2)
                 n += sum(len(s) for s in test)
@@ -435,10 +466,10 @@ def phases(seqs: list[list[Call]], max_phases: int = 6, folds: int = 3, heldout_
             "phases": k, "log_likelihood": model.log_likelihood, "parameters": params, "calls": calls,
             "aic": -2 * model.log_likelihood + 2 * params,
             "bic": -2 * model.log_likelihood + params * math.log(max(calls, 1)),
-            "heldout_bits": heldout,
+            "heldout_bits": heldout, "sessions_cut": cut, "piece_calls": PIECE,
         })
         if k >= 2:
-            p, t, place = _describe(model, encoded, failed, tools)
+            p, t, place = _describe(model, pieces, extras, len(encoded), tools)
             phase_rows += [{"phases": k, **row} for row in p]
             transition_rows += [{"phases": k, **row} for row in t]
             place_rows += [{"phases": k, **row} for row in place]
@@ -450,7 +481,7 @@ def phases(seqs: list[list[Call]], max_phases: int = 6, folds: int = 3, heldout_
     return fits, phase_rows, transition_rows, place_rows
 
 
-def _describe(model: HMM, encoded: list[np.ndarray], failed: list[np.ndarray], tools: list[str]):
+def _describe(model: HMM, pieces: list[np.ndarray], extras: tuple, sessions: int, tools: list[str]):
     """Each phase by its posterior weight on the calls; phases numbered by
     their mean place in the session, the earliest first."""
     k = model.phases
@@ -460,20 +491,17 @@ def _describe(model: HMM, encoded: list[np.ndarray], failed: list[np.ndarray], t
     by_place = np.zeros((10, k))
     first = np.zeros(k)
     last = np.zeros(k)
-    for obs, mask, flags in _batches(encoded, flags=failed):
+    for obs, mask, flags, where, firsts, lasts in _batches(pieces, extras=extras):
         gamma, _, _ = _forward_backward(model, obs, mask)
-        lengths = mask.sum(axis=1)
-        where = (np.arange(obs.shape[1])[None, :] + 0.5) / lengths[:, None]
         weight += gamma[mask].sum(axis=0)
         fail += gamma[mask & flags].sum(axis=0)
         place_sum += (gamma * where[:, :, None])[mask].sum(axis=0)
         np.add.at(by_place, np.minimum((where[mask] * 10).astype(int), 9), gamma[mask])
-        first += gamma[:, 0].sum(axis=0)
-        last += gamma[np.arange(len(lengths)), lengths - 1].sum(axis=0)
+        first += gamma[mask & firsts].sum(axis=0)
+        last += gamma[mask & lasts].sum(axis=0)
     mean_place = place_sum / np.maximum(weight, 1e-12)
     order = np.argsort(mean_place)
     number = {int(old): new + 1 for new, old in enumerate(order)}
-    sessions = len(encoded)
     phase_rows = []
     for old in order:
         top = [i for i in np.argsort(-model.emit[old])[:6] if model.emit[old, i] >= 0.02]
