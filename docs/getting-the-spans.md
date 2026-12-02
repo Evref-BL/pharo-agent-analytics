@@ -53,6 +53,22 @@ Export everything the tools and the agent host send to the same place:
 - `build --facet ATTRIBUTE` adds a facet for any resource attribute, such as
   a team set in `OTEL_RESOURCE_ATTRIBUTES`.
 
+## An agent host's spans alone
+
+An export may hold only the agent host's spans, as one made from a host's
+own records of its sessions would. Each `execute_tool` span is then a call,
+whatever the tool, Pharo's or the host's own: its real start and end, its
+session (`session.id`, else `gen_ai.conversation.id`), the turn its trace
+holds, its failure (the span's status, and `error.type`, which counts as the
+error's kind when it names one of the tools' kinds), and, with content
+captured, its arguments' names. A host that names an MCP tool
+`mcp__<server>__<tool>` has it read as `<tool>`.
+
+When the tools' spans are there too, a call both recorded is one call, the
+tools' own: by the trace context the host passed, or, without one, by the
+same tool starting while the host waited, both times being real. A filter's
+weeks never pair two spans.
+
 Each view that needs one of these says so when the spans lack it, and each
 view whose calls are too few for what it shows carries a warning; the
 filter at the top of the report's sidebar hides the views a reader does not

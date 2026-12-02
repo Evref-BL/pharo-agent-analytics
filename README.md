@@ -9,7 +9,8 @@ visual report.
 It reads any export of those spans, filtered or not: a collector's files, a
 trace store, or an Elasticsearch index. It uses what the spans hold, from the
 bare names a study keeps to real times, captured content and the agent host's
-own spans, and each view says what the spans lack or are too few for.
+own spans, alone or beside the tools', and each view says what the spans lack
+or are too few for.
 
 ```sh
 uv sync

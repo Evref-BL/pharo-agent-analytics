@@ -39,6 +39,26 @@ SELECT im.*,
        ) AS dispatched
 FROM image_server im;
 
+-- The agent host's own spans, by the GenAI conventions (chat, invoke_agent,
+-- execute_tool...), when the export holds them: the tools' spans also name
+-- their operation, so they are told apart by service.
+CREATE OR REPLACE TABLE host_spans AS
+SELECT * FROM spans
+WHERE gen_ai_operation IS NOT NULL
+  AND coalesce(scope_name, '') NOT IN ('mcp-pharo', '@evref-bl/plexus')
+  AND coalesce(service_name, '') NOT IN ('pharo-mcp', 'plexus');
+
+-- A host names an MCP tool its own way (Claude Code: mcp__<server>__<tool>); the
+-- tool's name is the part its server gives it.
+CREATE OR REPLACE MACRO host_tool(name) AS regexp_replace(name, '^mcp__.+__', '');
+
+-- The tools' own top spans of each call, for the host's spans of calls made
+-- without passing a trace context.
+CREATE OR REPLACE VIEW tool_spans AS
+SELECT trace_id, tool, start_time, time_precise FROM plexus_server
+UNION ALL
+SELECT trace_id, tool, start_time, time_precise FROM image_calls WHERE NOT dispatched;
+
 CREATE OR REPLACE VIEW calls_unordered AS
 -- Through PLexus: the image's top span of the same trace, when PLexus forwarded the call.
 SELECT
@@ -151,16 +171,49 @@ WHERE im.dispatched
       AND (nullif(im.parent_span_id, '') IS NOT NULL OR NOT EXISTS (
           SELECT 1 FROM plexus_server px
           WHERE px.trace_id = im.trace_id AND px.week = im.week
-            AND px.session_id IS NOT DISTINCT FROM im.session_id));
+            AND px.session_id IS NOT DISTINCT FROM im.session_id))
 
--- The agent host's own spans, by the GenAI conventions (chat, invoke_agent,
--- execute_tool...), when the export holds them: the tools' spans also name
--- their operation, so they are told apart by service.
-CREATE OR REPLACE TABLE host_spans AS
-SELECT * FROM spans
-WHERE gen_ai_operation IS NOT NULL
-  AND coalesce(scope_name, '') NOT IN ('mcp-pharo', '@evref-bl/plexus')
-  AND coalesce(service_name, '') NOT IN ('pharo-mcp', 'plexus');
+UNION ALL
+
+-- Recorded by the agent host alone: its execute_tool span, when no tool's span
+-- answers it, by the trace context the host passed, or, without one, by the
+-- same tool starting while the host waited, both times being real. Its error's
+-- kind is the host's error.type when that names one of the tools' kinds; its
+-- arguments are the names in the content it captured.
+SELECT
+    hx.doc_id, coalesce(hx.session_id, hx.conversation_id), hx.week, hx.start_time, hx.time_precise,
+    coalesce(hx.offset_ms, CASE WHEN hx.time_precise THEN epoch_ms(hx.start_time) END), NULL,
+    'host', FALSE,
+    host_tool(hx.tool), NULL, hx.status, hx.status_message, NULL, NULL,
+    hx.error_type, hx.rpc_status_code,
+    CASE WHEN hx.error_type IN ('input_schema', 'domain', 'tool_result', 'json_rpc', 'exception') THEN hx.error_type END,
+    NULL, NULL, NULL, NULL, NULL,
+    FALSE, FALSE,
+    hx.duration_ms, NULL,
+    hx.service_name, hx.service_version,
+    NULL, NULL, NULL, hx.os_type,
+    hx.environment, hx.eval_variant,
+    NULL, NULL,
+    CASE WHEN json_valid(hx.content_arguments) AND json_type(hx.content_arguments::JSON) = 'OBJECT'
+         THEN list_sort(json_keys(hx.content_arguments::JSON)) END,
+    NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL,
+    hx.trace_id,
+    -- The host's span is the call's caller side: it ties the call to the host's turn and model.
+    hx.span_id,
+    hx.content_arguments, hx.content_result,
+    NULL, NULL, NULL, NULL
+FROM host_spans hx
+WHERE hx.gen_ai_operation = 'execute_tool'
+  AND NOT EXISTS (SELECT 1 FROM spans t
+                  WHERE t.trace_id = hx.trace_id AND t.parent_span_id = hx.span_id
+                    AND t.scope_name IN ('mcp-pharo', '@evref-bl/plexus'))
+  AND NOT (hx.time_precise AND EXISTS (
+          SELECT 1 FROM tool_spans ts
+          WHERE ts.time_precise AND ts.tool = host_tool(hx.tool)
+            AND ts.start_time BETWEEN hx.start_time
+                                  AND hx.start_time + to_milliseconds(coalesce(hx.duration_ms, 0)::BIGINT)));
 
 -- What the host's spans say of each of its traces: the model, the agent, and
 -- the tokens its model calls used (an agent's own count when no model call
