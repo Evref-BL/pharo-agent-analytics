@@ -202,7 +202,8 @@ def memory(seqs: list[list[str]], sessions_of: list[str] | None = None) -> list[
             continue
         kl = 0.0
         moved, moved_by = None, -1.0
-        for nxt in set(nexts[context]) | {x for (c, x) in first_joint if c == (last,)}:
+        # In order, so that a tie between two calls goes the same way every run.
+        for nxt in sorted(set(nexts[context]) | {x for (c, x) in first_joint if c == (last,)}):
             p2 = nexts[context].get(nxt, 0) / total
             p1 = first_joint.get(((last,), nxt), 0) / first[(last,)]
             if p2 > 0:
