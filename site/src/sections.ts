@@ -9,7 +9,7 @@ import { evaluateWords, lacks } from "./agent";
 import { chainRecovery } from "./markov";
 import { processMap } from "./process";
 import {
-  ERROR_KINDS, ERROR_LABELS, card, chart, count, el, empty, errorColor, errorKind, legend, percent,
+  ERROR_KINDS, ERROR_LABELS, apart, card, chart, count, el, empty, errorColor, errorKind, legend, percent,
   section, segmented, sequential, series, sumBy, table, tableView, tile, token, wilson,
 } from "./ui";
 
@@ -141,7 +141,8 @@ export function tools(facet: Facet): HTMLElement {
         Plot.ruleY([p0], { stroke: token("--muted") }),
         Plot.dot(points, { x: "sessions", y: "rate", r: 5, fill: (d: Row) => (d.outside ? token("--series-2") : token("--series-1")), stroke: token("--surface"), strokeWidth: 2, tip: true,
           title: (d: Row) => `${d.tool}\n${count(d.sessions_failed)} of ${count(d.sessions)} sessions failed (${percent(d.rate)})\n95 %: ${percent(d.session_failure_low)}–${percent(d.session_failure_high)}\n${count(d.failed)} of ${count(d.calls)} calls failed` }),
-        Plot.text(above, { x: "sessions", y: "rate", text: "tool", dx: 8, textAnchor: "start", fill: token("--ink") }),
+        // Names that would run into each other are moved apart, each tied to its dot.
+        Plot.text(above, { x: "sessions", y: "rate", text: "tool", dx: 8, textAnchor: "start", fill: token("--ink"), render: apart(8) }),
       ],
     }),
     legend([["within chance", token("--series-1")], ["above the funnel", token("--series-2")]]),
