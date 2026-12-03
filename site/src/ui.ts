@@ -177,6 +177,49 @@ export function chart(options: Plot.PlotOptions): Element {
   }));
 }
 
+/**
+ * A text mark's render transform that keeps labels apart: from the top down,
+ * a label that would overlap one placed before it moves below that one, and
+ * a thin line ties it back to its point, so the names of points that sit
+ * close stay readable. A label's width is estimated from its length; `dx` is
+ * the text mark's own.
+ */
+export function apart(dx = 0, fontSize = 11): Plot.RenderFunction {
+  return (index, scales, values, dimensions, context, next) => {
+    const x = values.x as number[], text = values.text as string[];
+    const y0 = values.y as number[], y = Array.from(y0);
+    const line = fontSize * 1.25;
+    const width = (i: number) => String(text[i]).length * fontSize * 0.62;
+    const placed: number[] = [];
+    for (const i of [...index].sort((a, b) => y[a] - y[b])) {
+      for (let moved = true; moved; ) {
+        moved = false;
+        for (const j of placed) {
+          if (Math.abs(y[i] - y[j]) < line && x[i] < x[j] + width(j) && x[j] < x[i] + width(i)) {
+            y[i] = y[j] + line;
+            moved = true;
+          }
+        }
+      }
+      placed.push(i);
+    }
+    const svg = "http://www.w3.org/2000/svg";
+    const g = document.createElementNS(svg, "g");
+    for (const i of index) {
+      if (y[i] === y0[i]) continue;
+      const leader = document.createElementNS(svg, "line");
+      for (const [k, v] of [["x1", x[i]], ["y1", y0[i]], ["x2", x[i] + dx - 2], ["y2", y[i]]] as const) leader.setAttribute(k, String(v));
+      leader.setAttribute("stroke", "currentColor");
+      leader.setAttribute("stroke-opacity", "0.5");
+      g.append(leader);
+    }
+    // Plot's own type for the values does not admit a copy of them.
+    const labels = next!(index, scales, { ...values, y } as unknown as Plot.ChannelValues, dimensions, context);
+    if (labels) g.append(labels);
+    return g;
+  };
+}
+
 export function tile(value: string, label: string, sub: string): HTMLElement {
   return el("div", { class: "tile" }, el("div", { class: "value" }, value), el("div", { class: "label" }, label), el("div", { class: "sub" }, sub));
 }
