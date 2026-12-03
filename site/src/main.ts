@@ -18,7 +18,7 @@ const FILES = [
 
 const FACET_LABELS: Record<string, string> = {
   host: "Agent host", MCP: "MCP release", PLexus: "PLexus release", Pharo: "Pharo version", environment: "Environment",
-  OS: "Operating system", VM: "Pharo VM", model: "Model", agent: "Agent",
+  OS: "Operating system", VM: "Pharo VM", model: "Model", agent: "Agent", pace: "Pace",
 };
 
 
@@ -31,7 +31,7 @@ async function main() {
   }
 
   const select = document.getElementById("facet") as HTMLSelectElement;
-  select.append(el("option", { value: "all|all" }, `All calls (${count(m.calls)})`));
+  select.append(el("option", { value: "all|all" }, `${m.machinePaced?.sessions ? "Calls at an agent's pace" : "All calls"} (${count(m.calls)})`));
   // The facets every export can have, then the resource attributes the build was asked to facet by.
   for (const kind of [...Object.keys(FACET_LABELS), ...(m.customFacets ?? [])]) {
     const values = all("facets").filter((f) => f.facet === kind);
