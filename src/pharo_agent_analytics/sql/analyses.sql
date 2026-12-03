@@ -1,7 +1,8 @@
 -- The analyses, each a table the report reads. Every one is computed per
--- facet: all calls, and the calls of each agent host, MCP release, PLexus
--- release and environment, so comparing releases or hosts is choosing a
--- facet, never a new query.
+-- facet: all calls at an agent's pace, the calls of each agent host, MCP
+-- release, PLexus release and environment, and the machine-paced calls
+-- apart, so comparing releases or hosts is choosing a facet, never a new
+-- query.
 --
 -- Calls of one session are not independent (a retry storm is one cause, not
 -- twenty), so a rate is given per session as well as per call, and its
@@ -13,8 +14,8 @@ CREATE OR REPLACE MACRO wilson_low(k, n) AS CASE WHEN n = 0 THEN NULL ELSE
 CREATE OR REPLACE MACRO wilson_high(k, n) AS CASE WHEN n = 0 THEN NULL ELSE
     ((k / n) + 1.9208 / n + 1.96 * sqrt((k / n) * (1 - k / n) / n + 0.9604 / (n * n))) / (1 + 3.8416 / n) END;
 
--- What an agent asked for, in order: the calls it made, not those an image's tool_call dispatched.
-CREATE OR REPLACE TABLE steps AS
+-- What was asked for, in order: the calls made, not those an image's tool_call dispatched.
+CREATE OR REPLACE TABLE all_steps AS
 SELECT
     c.*,
     coalesce(host || coalesce(' ' || host_release, ''), 'unknown host')  AS host_label,
@@ -34,6 +35,21 @@ SELECT
 FROM calls c
 WHERE NOT dispatched AND tool IS NOT NULL
 WINDOW w AS (PARTITION BY session_id ORDER BY seq);
+
+-- A session whose calls wait for no model: three calls or more, nine in ten
+-- of them followed within half a second of their answer by the next. Scripts
+-- that check the tools run at that pace; a model takes longer to write a
+-- call. A session whose calls carry no time between them is never one.
+CREATE OR REPLACE TABLE machine_paced AS
+SELECT session_id, count(*) AS calls
+FROM all_steps
+GROUP BY session_id
+HAVING count(*) >= 3 AND quantile_cont(agent_ms, 0.9) < 500;
+
+-- What an agent asked for: every analysis reads these, the machine-paced
+-- sessions left out.
+CREATE OR REPLACE TABLE steps AS
+SELECT * FROM all_steps WHERE session_id NOT IN (SELECT session_id FROM machine_paced);
 
 -- Each step once per facet it belongs to; `custom_facets` names resource
 -- attributes to facet by besides (build --facet).
@@ -58,7 +74,11 @@ SELECT * FROM (
            coalesce(json_extract_string(s.image_resource, '$."' || k.key || '"'),
                     json_extract_string(s.plexus_resource, '$."' || k.key || '"')) AS facet_value
     FROM steps s, custom_facets k)
-WHERE facet_value IS NOT NULL;
+WHERE facet_value IS NOT NULL
+UNION ALL BY NAME
+-- The machine-paced sessions, in a facet of their own.
+SELECT s.*, 'pace' AS facet, 'machine-paced' AS facet_value
+FROM all_steps s WHERE session_id IN (SELECT session_id FROM machine_paced);
 
 CREATE OR REPLACE TABLE facets AS
 SELECT facet, facet_value, count(*) AS calls, count(DISTINCT session_id) AS sessions,
@@ -497,6 +517,7 @@ SELECT name AS operation, CASE WHEN status = 'error' THEN 'error' ELSE 'ok' END 
        count(*) AS spans, count(DISTINCT session_id) AS sessions,
        quantile_cont(duration_ms, 0.5) AS p50_ms, quantile_cont(duration_ms, 0.9) AS p90_ms
 FROM spans WHERE name LIKE 'plexus.image.%'
+  AND NOT EXISTS (SELECT 1 FROM machine_paced m WHERE m.session_id = spans.session_id)
 GROUP BY ALL;
 
 -- Releases compared per tool: the share of sessions in which the tool failed,

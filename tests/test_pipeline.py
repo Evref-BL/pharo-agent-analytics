@@ -240,3 +240,24 @@ def test_the_received_day_must_be_a_day():
     assert day("2026-12-02") == "2026-12-02"
     with pytest.raises(argparse.ArgumentTypeError):
         day("last Tuesday")
+
+
+def test_a_machine_paced_session_is_left_out_but_shown_apart(tmp_path):
+    connection = store.connect(":memory:")
+    # An agent: seconds between an answer and its next call. A script: milliseconds.
+    docs = [doc for i, tool in enumerate(["image_list", "class_get", "method_compile"])
+            for doc in through_plexus(tool, f"agent{i}", "agent", i * 4000)]
+    docs += [doc for i, tool in enumerate(["image_list", "class_get", "method_compile", "test_run"])
+             for doc in through_plexus(tool, f"script{i}", "script", i * 15)]
+    # Two calls are too few to tell a pace from.
+    docs += [doc for i in range(2) for doc in through_plexus("class_get", f"short{i}", "short", i * 15)]
+    store.load_documents(connection, docs)
+    store.build_model(connection)
+    report.build(connection)
+    assert connection.execute("SELECT list(DISTINCT session_id ORDER BY session_id) FROM steps").fetchone()[0] == ["agent", "short"]
+    assert connection.execute(
+        "SELECT facet_value, sessions, calls FROM facets WHERE facet = 'pace'").fetchall() == [("machine-paced", 1, 4)]
+    assert connection.execute("SELECT sessions FROM facets WHERE facet = 'all'").fetchone()[0] == 2
+    meta = report.write(connection, tmp_path, max_phases=2)
+    assert meta["machinePaced"] == {"sessions": 1, "calls": 4}
+    assert (meta["sessions"], meta["calls"]) == (2, 5)

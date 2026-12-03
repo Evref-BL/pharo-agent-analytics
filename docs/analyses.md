@@ -6,6 +6,13 @@ version, environment, OS and VM, and, when the spans name them, each model
 and agent, and each value of a resource attribute `build --facet` names.
 Comparing hosts or releases is choosing a facet.
 
+Every facet leaves out the machine-paced sessions: three calls or more, nine
+in ten of them followed within half a second of their answer by the next. No
+model writes a call that fast; a script that checks the tools does. Their
+calls are a facet of their own, `pace` `machine-paced`, and the report says
+how many it left out. A session whose calls carry no time between them is
+never machine-paced.
+
 The tools' spans hold no prompt. The model, the agent and the tokens come
 with the agent host's own spans, and argument values and answers only when
 content capture is on. They say where agents struggle with the tools and how

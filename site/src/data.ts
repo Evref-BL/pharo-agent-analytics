@@ -25,6 +25,8 @@ export interface Meta {
   customFacets: string[];
   /** The last day the spans were received on, when the build was told it. */
   receivedThrough?: string;
+  /** The sessions left out of every view but their own facet, "pace". */
+  machinePaced?: { sessions: number; calls: number };
   /** The calls PLexus forwarded that left no image span, by why; absent from reports built before it was counted. */
   noImageSpan?: Record<string, number>;
   /** Below this many observations, a share's 95 % interval is wider than ±rough: the view warns. */

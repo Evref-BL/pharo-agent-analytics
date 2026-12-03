@@ -26,11 +26,15 @@ function hidden(what: string): string {
 
 /** When the spans' own times say only the week, the last day they were received on says how fresh they are. */
 const received = (m: Meta): string => (m.receivedThrough ? `, received through ${m.receivedThrough}` : "");
+const paced = (m: Meta): string => {
+  const n = m.machinePaced?.sessions ?? 0;
+  return n ? ` ${count(n)} machine-paced ${n === 1 ? "session is" : "sessions are"} left out; Pace, in the selector, shows ${n === 1 ? "it" : "them"} alone.` : "";
+};
 
 export function overview(facet: Facet): HTMLElement {
   const m = meta();
   const unit = m.period === "day" ? "day" : "week";
-  const { root, body } = section("overview", "Overview", `What agents asked of the tools, ${unit} by ${unit}. The spans run from ${m.first} to ${m.last}${received(m)}.`);
+  const { root, body } = section("overview", "Overview", `What agents asked of the tools, ${unit} by ${unit}. The spans run from ${m.first} to ${m.last}${received(m)}.${paced(m)}`);
   const weekly = of("weekly", facet).sort((a, b) => a.week.localeCompare(b.week));
   const tools = of("tools", facet);
   const sessions = of("sessions", facet);
@@ -674,6 +678,19 @@ function noImageSpan(reasons: Record<string, number>): HTMLElement[] {
   return [el("li", {}, `${count(total)} calls PLexus forwarded left no image span, so what only the image records is missing for them: ${parts.join("; ")}.`)];
 }
 
+/** What the pace of a session's calls left out. */
+function machinePaced(m: Meta): string {
+  const rule = "three calls or more, nine in ten of them followed within half a second of their answer by the next";
+  const { sessions = 0, calls = 0 } = m.machinePaced ?? {};
+  if (sessions) {
+    return `${count(sessions)} machine-paced ${sessions === 1 ? "session" : "sessions"}, ${count(calls)} ${calls === 1 ? "call" : "calls"}: ${rule}. `
+      + "No model writes a call that fast; a script that checks the tools does. Every view leaves them out but their own: Pace, in the selector.";
+  }
+  return m.sessionTime
+    ? `No session was machine-paced (${rule}): every session counts as an agent's.`
+    : "Sessions could not be told apart by pace: the spans hold no time between calls, so a script's calls count as an agent's.";
+}
+
 export function method(): HTMLElement {
   const m = meta();
   const { root, body } = section("method", "Method", "What these numbers are, and what they cannot say.");
@@ -702,6 +719,7 @@ export function method(): HTMLElement {
         el("li", {}, "Subagents share their agent's session, so their calls interleave: transitions nobody made in sequence, which make the chain look less predictable than each agent is.")),
       el("h3", {}, "What is left out"),
       el("ul", {},
+        el("li", {}, machinePaced(m)),
         el("li", {}, m.minSessions > 1
           ? `A host or release with fewer than ${m.minSessions} sessions has no view of its own. A sequence, a pair, a schema place, an argument name, an option or an error message shared by fewer than ${m.minSessions} sessions is not shown; rare sequences are counted together.`
           : "Nothing: every session counts, as for spans read by whoever made them. A report read by others should be built with a threshold (--min-sessions)."),
