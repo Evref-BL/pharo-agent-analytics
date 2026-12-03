@@ -1,5 +1,6 @@
 """From spans to calls, the event log and the report's data."""
 
+import argparse
 import json
 import sqlite3
 from itertools import count
@@ -225,3 +226,17 @@ def test_a_forwarded_call_without_an_image_span_says_why():
     store.build_model(connection)
     assert connection.execute("SELECT list(no_image_span ORDER BY seq) FROM calls").fetchone()[0] == [
         "image does not record", "recording failed or span lost", "refused by PLexus", "not said", None, None]
+
+
+def test_the_day_the_spans_were_received_through_is_stated_only_when_given(analysed, tmp_path):
+    assert "receivedThrough" not in report.write(analysed, tmp_path / "unsaid", max_phases=2)
+    meta = report.write(analysed, tmp_path / "said", max_phases=2, received_through="2026-12-02")
+    assert meta["receivedThrough"] == "2026-12-02"
+    assert json.loads((tmp_path / "said" / "meta.json").read_text())["receivedThrough"] == "2026-12-02"
+
+
+def test_the_received_day_must_be_a_day():
+    from pharo_agent_analytics.cli import day
+    assert day("2026-12-02") == "2026-12-02"
+    with pytest.raises(argparse.ArgumentTypeError):
+        day("last Tuesday")

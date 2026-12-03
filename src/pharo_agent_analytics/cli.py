@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import date
 from pathlib import Path
 
 from . import documents, ocel, report, settings, store
@@ -91,12 +92,20 @@ def fetch(args: argparse.Namespace) -> int:
     return 0
 
 
+def day(text: str) -> str:
+    """A day, YYYY-MM-DD, as an option gives it."""
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a day, YYYY-MM-DD") from None
+
+
 def build(args: argparse.Namespace) -> int:
     connection = store.connect(args.database)
     store.build_model(connection)
     report.build(connection, args.facet)
     meta = report.write(connection, Path(args.out), args.min_sessions, Path(args.catalog) if args.catalog else None,
-                        args.max_order, args.max_phases)
+                        args.max_order, args.max_phases, args.received_through)
     print(json.dumps(meta))
     return 0
 
@@ -144,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--facet", action="append", default=[], metavar="ATTRIBUTE",
                          help="a resource attribute to compare by besides host, releases, OS, model and agent "
                               "(repeatable), such as deployment.environment.name or a team's own")
+    command.add_argument("--received-through", type=day, metavar="YYYY-MM-DD",
+                         help="the last day the spans were received on, which the report states: their own times "
+                              "may say only the week")
     command.set_defaults(run=build)
 
     command = commands.add_parser("ocel", help="write the calls as OCEL 2.0")

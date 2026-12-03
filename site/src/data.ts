@@ -23,6 +23,8 @@ export interface Meta {
   tokens: boolean;
   evaluateCode: boolean;
   customFacets: string[];
+  /** The last day the spans were received on, when the build was told it. */
+  receivedThrough?: string;
   /** The calls PLexus forwarded that left no image span, by why; absent from reports built before it was counted. */
   noImageSpan?: Record<string, number>;
   /** Below this many observations, a share's 95 % interval is wider than ±rough: the view warns. */

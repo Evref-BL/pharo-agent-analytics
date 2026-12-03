@@ -74,3 +74,7 @@ the tools that exist, so the report lists those nobody called: a JSON list of
 names, or a pharo-agent-telemetry catalog, as a study keeps it or as its
 collector serves it, signed, whose `<project> tools` sets each hold a
 project's tools.
+
+`build --received-through YYYY-MM-DD` gives the last day the spans were
+received on, which the report states beside the weeks they run from and to:
+spans that keep only their week cannot say how fresh they are.
