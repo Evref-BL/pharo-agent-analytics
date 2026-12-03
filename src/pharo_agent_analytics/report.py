@@ -255,7 +255,7 @@ def evaluate_words(connection: duckdb.DuckDBPyConnection, min_sessions: int) -> 
 
 
 def write(connection: duckdb.DuckDBPyConnection, out: Path, min_sessions: int = 1, catalog: Path | None = None,
-          max_order: int = 3, max_phases: int = 6) -> dict[str, Any]:
+          max_order: int = 3, max_phases: int = 6, received_through: str | None = None) -> dict[str, Any]:
     out.mkdir(parents=True, exist_ok=True)
     kept_facets(connection, min_sessions)
     files = {}
@@ -298,6 +298,8 @@ def write(connection: duckdb.DuckDBPyConnection, out: Path, min_sessions: int = 
         "evaluateCode": bool(connection.execute(
             "SELECT count(*) > 0 FROM steps WHERE tool = 'evaluate' AND content_arguments IS NOT NULL").fetchone()[0]),
         "customFacets": [k for (k,) in connection.execute("SELECT key FROM custom_facets").fetchall()],
+        # The last day the spans were received on, when the build was told: what the spans' own weeks cannot say.
+        **({"receivedThrough": received_through} if received_through else {}),
         # A share of fewer observations than this is known to worse than ±ROUGH: the views warn.
         "enough": sufficiency.ENOUGH,
         "rough": sufficiency.ROUGH,

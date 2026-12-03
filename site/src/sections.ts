@@ -4,7 +4,7 @@
 import * as Plot from "@observablehq/plot";
 import * as d3 from "d3";
 import { sankey, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from "d3-sankey";
-import { all, meta, of, type Facet, type Row } from "./data";
+import { all, meta, of, type Facet, type Meta, type Row } from "./data";
 import { evaluateWords, lacks } from "./agent";
 import { chainRecovery } from "./markov";
 import { processMap } from "./process";
@@ -24,10 +24,13 @@ function hidden(what: string): string {
 
 // ---------------------------------------------------------------- overview
 
+/** When the spans' own times say only the week, the last day they were received on says how fresh they are. */
+const received = (m: Meta): string => (m.receivedThrough ? `, received through ${m.receivedThrough}` : "");
+
 export function overview(facet: Facet): HTMLElement {
   const m = meta();
   const unit = m.period === "day" ? "day" : "week";
-  const { root, body } = section("overview", "Overview", `What agents asked of the tools, ${unit} by ${unit}. The spans run from ${m.first} to ${m.last}.`);
+  const { root, body } = section("overview", "Overview", `What agents asked of the tools, ${unit} by ${unit}. The spans run from ${m.first} to ${m.last}${received(m)}.`);
   const weekly = of("weekly", facet).sort((a, b) => a.week.localeCompare(b.week));
   const tools = of("tools", facet);
   const sessions = of("sessions", facet);
@@ -676,7 +679,7 @@ export function method(): HTMLElement {
   const { root, body } = section("method", "Method", "What these numbers are, and what they cannot say.");
   body.append(
     el("div", { class: "method card wide", "data-view": "method" },
-      el("p", {}, `Built ${m.generated.slice(0, 10)} from ${count(m.spans)} spans of MCP and PLexus: ${count(m.calls)} calls in ${count(m.sessions)} sessions, from ${m.first} to ${m.last}.`),
+      el("p", {}, `Built ${m.generated.slice(0, 10)} from ${count(m.spans)} spans of MCP and PLexus: ${count(m.calls)} calls in ${count(m.sessions)} sessions, from ${m.first} to ${m.last}${received(m)}.`),
       el("h3", {}, "Calls and sessions"),
       el("ul", {},
         el("li", {}, "A call is the spans one tool call left: PLexus's span and the image's, joined within their trace. A call an image's tool_call dispatched is counted as dispatched, not as a call the agent made."),
